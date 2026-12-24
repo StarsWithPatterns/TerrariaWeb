@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>TerrariaWeb.Loader</AssemblyName>
+    <RootNamespace>TerrariaWeb</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableUnsafeBinaryFormatterSerialization>true</EnableUnsafeBinaryFormatterSerialization>
+    <NoWarn>$(NoWarn);CS0436;CA1416;IL2026;IL2075;IL2072;IL2057</NoWarn>
+    <CompressionEnabled>false</CompressionEnabled>
+    <!-- The player's game is loaded at run time, so nothing may be trimmed away. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <WasmEmitSymbolMap>true</WasmEmitSymbolMap>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <WasmStripILAfterAOT>false</WasmStripILAfterAOT>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <WasmBuildNative>true</WasmBuildNative>
+    <WasmEnableThreads>true</WasmEnableThreads>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+    <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
+    <WasmAllowUndefinedSymbols>true</WasmAllowUndefinedSymbols>
+    <WasmNativeStrip Condition="'$(Debugging)' != 'true'">true</WasmNativeStrip>
+    <WasmNativeStrip Condition="'$(Debugging)' == 'true'">false</WasmNativeStrip>
+    <EmccExtraLDFlags>-sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sFULL_ES2 -sFULL_ES3 -sWASMFS -sOFFSCREENCANVAS_SUPPORT -sMAXIMUM_MEMORY=2147483648</EmccExtraLDFlags>
+    <EmccInitialHeapSize>536870912</EmccInitialHeapSize>
+    <EmccLinkOptimizationFlag>-O2</EmccLinkOptimizationFlag>
+    <EmccCompileOptimizationFlag>-O3</EmccCompileOptimizationFlag>
+    <EmccEnvironment>web,worker</EmccEnvironment>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeFileReference Include="../../.tools/statics/SDL3.a" />
+    <NativeFileReference Include="../../.tools/statics/FNA3D.a" />
+    <NativeFileReference Include="../../.tools/statics/libmojoshader.a" />
+    <NativeFileReference Include="../../.tools/statics/FAudio.a" />
+    <NativeFileReference Include="native.c" />
+    <ProjectReference Include="../../.tools/FNA/FNA.Core.csproj" />
+    <ProjectReference Include="../Patcher/Patcher.csproj" />
+    <ProjectReference Include="../Shims/Shims.csproj" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <EmbeddedResource Include="../Shims/bin/$(Configuration)/net10.0/TerrariaWeb.Shims.dll" LogicalName="TerrariaWeb.Shims.dll" />
+    <PackageReference Include="Newtonsoft.Json.Bson" Version="1.0.3" />
+  </ItemGroup>
+  <!-- Precompile the hot open-source libraries; everything else, like the game, is interpreted
+       and compiled in traces at run time. -->
+  <ItemGroup>
+    <Precompile Include="System.Private.CoreLib;System.Collections;System.Collections.Concurrent;System.Linq;System.IO.Compression;System.Text.RegularExpressions;Newtonsoft.Json;FNA;Mono.Cecil;TerrariaWeb.Patcher;TerrariaWeb.Shims" />
+  </ItemGroup>
+  <Target Name="AllowUntrimmedAot" BeforeTargets="_WasmAotCompileApp">
+    <PropertyGroup>
+      <PublishTrimmed>true</PublishTrimmed>
+      <_Precompile>|@(Precompile, '|')|</_Precompile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AOT_InternalForceInterpretAssemblies Include="@(_WasmAssembliesInternal)" Condition="!$(_Precompile.Contains('|%(Filename)|'))" />
+    </ItemGroup>
+  </Target>
+</Project>

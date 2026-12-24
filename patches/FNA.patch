@@ -1,0 +1,129 @@
+Submodule lib/SDL3-CS contains modified content
+diff --git a/lib/SDL3-CS/SDL3/SDL3.Legacy.cs b/lib/SDL3-CS/SDL3/SDL3.Legacy.cs
+index 5b5e453..2c3d809 100644
+--- a/lib/SDL3-CS/SDL3/SDL3.Legacy.cs
++++ b/lib/SDL3-CS/SDL3/SDL3.Legacy.cs
+@@ -2385,12 +2385,12 @@ namespace SDL3
+ 		[DllImport(nativeLibName, CallingConvention = CallingConvention.Cdecl)]
+ 		public static extern IntPtr SDL_GetWindows(out int count);
+ 
+-		[DllImport(nativeLibName, EntryPoint = "SDL_CreateWindow", CallingConvention = CallingConvention.Cdecl)]
+-		private static extern IntPtr INTERNAL_SDL_CreateWindow(byte* title, int w, int h, SDL_WindowFlags flags);
++		[DllImport(nativeLibName, EntryPoint = "SDL__CreateWindow", CallingConvention = CallingConvention.Cdecl)]
++		private static extern IntPtr INTERNAL_SDL_CreateWindow(byte* title, int w, int h, uint flags);
+ 		public static IntPtr SDL_CreateWindow(string title, int w, int h, SDL_WindowFlags flags)
+ 		{
+ 			var titleUTF8 = EncodeAsUTF8(title);
+-			var result = INTERNAL_SDL_CreateWindow(titleUTF8, w, h, flags);
++			var result = INTERNAL_SDL_CreateWindow(titleUTF8, w, h, (uint) flags);
+ 
+ 			SDL_free((IntPtr) titleUTF8);
+ 			return result;
+@@ -2414,8 +2414,9 @@ namespace SDL3
+ 		[DllImport(nativeLibName, CallingConvention = CallingConvention.Cdecl)]
+ 		public static extern uint SDL_GetWindowProperties(IntPtr window);
+ 
+-		[DllImport(nativeLibName, CallingConvention = CallingConvention.Cdecl)]
+-		public static extern SDL_WindowFlags SDL_GetWindowFlags(IntPtr window);
++		[DllImport(nativeLibName, EntryPoint = "SDL__GetWindowFlags", CallingConvention = CallingConvention.Cdecl)]
++		private static extern uint INTERNAL_SDL_GetWindowFlags(IntPtr window);
++		public static SDL_WindowFlags SDL_GetWindowFlags(IntPtr window) => (SDL_WindowFlags) INTERNAL_SDL_GetWindowFlags(window);
+ 
+ 		[DllImport(nativeLibName, EntryPoint = "SDL_SetWindowTitle", CallingConvention = CallingConvention.Cdecl)]
+ 		private static extern SDLBool INTERNAL_SDL_SetWindowTitle(IntPtr window, byte* title);
+diff --git a/src/FNAPlatform/SDL3_FNAPlatform.cs b/src/FNAPlatform/SDL3_FNAPlatform.cs
+index 32e070b..b82854c 100644
+--- a/src/FNAPlatform/SDL3_FNAPlatform.cs
++++ b/src/FNAPlatform/SDL3_FNAPlatform.cs
+@@ -1029,7 +1029,7 @@ namespace Microsoft.Xna.Framework
+ 						 */
+ 						SDL.SDL_WindowFlags flags = SDL.SDL_GetWindowFlags(game.Window.Handle);
+ 						if (	(flags & SDL.SDL_WindowFlags.SDL_WINDOW_RESIZABLE) != 0 &&
+-							(flags & (SDL.SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS | SDL.SDL_WindowFlags.SDL_WINDOW_MOUSE_FOCUS)) != 0	)
++							(OperatingSystem.IsBrowser() || (flags & (SDL.SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS | SDL.SDL_WindowFlags.SDL_WINDOW_MOUSE_FOCUS)) != 0)	)
+ 						{
+ 							((FNAWindow) game.Window).INTERNAL_ClientSizeChanged();
+ 						}
+@@ -1429,7 +1429,8 @@ namespace Microsoft.Xna.Framework
+ 			if (Environment.GetEnvironmentVariable("FNA_SDL_FORCE_BASE_PATH") != "1")
+ 			{
+ 				// If your platform uses a CLR, you want to be in this list!
+-				if (	OSVersion.Equals("Windows") ||
++				if (	OperatingSystem.IsBrowser() ||
++					OSVersion.Equals("Windows") ||
+ 					OSVersion.Equals("macOS") ||
+ 					OSVersion.Equals("Linux") ||
+ 					OSVersion.Equals("FreeBSD") ||
+diff --git a/src/Game.cs b/src/Game.cs
+index 14021ec..70ec5c5 100644
+--- a/src/Game.cs
++++ b/src/Game.cs
+@@ -293,8 +293,16 @@ namespace Microsoft.Xna.Framework
+ 
+ 		#region IDisposable Implementation
+ 
++		public static Game BrowserInstance;
++		public bool BrowserRunning { get { return RunApplication; } }
++
+ 		public void Dispose()
+ 		{
++			// "using (game) game.Run();" must not tear down a page-driven game.
++			if (BrowserInstance == this && RunApplication)
++			{
++				return;
++			}
+ 			Dispose(true);
+ 			GC.SuppressFinalize(this);
+ 			if (Disposed != null)
+@@ -414,6 +422,16 @@ namespace Microsoft.Xna.Framework
+ 			BeforeLoop();
+ 
+ 			gameTimer = Stopwatch.StartNew();
++
++			/* Browser: the page drives RunOneFrame from requestAnimationFrame, so
++			 * return to the caller here and leave the game alive.
++			 */
++			if (OperatingSystem.IsBrowser())
++			{
++				BrowserInstance = this;
++				return;
++			}
++
+ 			RunLoop();
+ 
+ 			EndRun();
+@@ -437,6 +455,12 @@ namespace Microsoft.Xna.Framework
+ 				 * seeing how long we actually slept for lets us estimate the worst case
+ 				 * sleep precision so we don't oversleep the next frame.
+ 				 */
++				// Browser: never block the frame callback; skip until the step is due.
++				if (OperatingSystem.IsBrowser() && accumulatedElapsedTime + TimeSpan.FromMilliseconds(2) < TargetElapsedTime)
++				{
++					return;
++				}
++
+ 				while (accumulatedElapsedTime + worstCaseSleepPrecision < TargetElapsedTime)
+ 				{
+ 					System.Threading.Thread.Sleep(1);
+diff --git a/src/TitleContainer.cs b/src/TitleContainer.cs
+index e0dd2d2..2371dcc 100644
+--- a/src/TitleContainer.cs
++++ b/src/TitleContainer.cs
+@@ -29,8 +29,17 @@ namespace Microsoft.Xna.Framework
+ 	{
+ 		#region Public Static Methods
+ 
++		// Browser: assets come from an archive; returns null for anything not in it.
++		public static Func<string, Stream> BrowserOpen;
++
+ 		public static Stream OpenStream(string name)
+ 		{
++			Stream packed = BrowserOpen == null ? null : BrowserOpen(name);
++			if (packed != null)
++			{
++				return packed;
++			}
++
+ 			string safeName = MonoGame.Utilities.FileHelpers.NormalizeFilePathSeparators(name);
+ 
+ #if CASE_SENSITIVITY_HACK
