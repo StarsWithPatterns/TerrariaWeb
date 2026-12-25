@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terraria web loader</title>
+<meta name="description" content="Run your own copy of Terraria in your browser. Bring your own files.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path fill='%232c67e0' d='M1 1h6v6H1z'/><path fill='%23fff' d='M3 2l3 2-3 2z'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="canvas" class="canvas" tabindex="0" aria-label="Game"></canvas>
+<p class="credit"><span>Hotfix made by Stars ♡</span></p>
+<main>
+  <h1>Terraria web loader</h1>
+  <section id="home" hidden>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-play" aria-controls="panel-play" aria-selected="true">Play</button>
+      <button role="tab" id="tab-saves" aria-controls="panel-saves" aria-selected="false" tabindex="-1">Saves</button>
+    </div>
+    <div id="panel-play" role="tabpanel" aria-labelledby="tab-play">
+      <div class="card">
+        <p class="files"><b>Game files:</b> <span id="files">none yet</span></p>
+        <p class="help">In Steam, right-click the game, then pick Manage, then Browse local files. Choose the whole <code>Terraria</code> folder. It is copied into this browser, so you only do this once, and it is never uploaded.</p>
+        <div class="row">
+          <button id="choose">Choose game files</button>
+          <button id="play" class="primary">Play</button>
+          <button id="remove">Remove saved game files</button>
+        </div>
+        <input id="folder" type="file" webkitdirectory hidden>
+      </div>
+      <div class="card">
+        <h2>Performance and saving</h2>
+        <p class="help">Try these if the game runs slowly. Changes apply when you press Play.</p>
+        <label>Picture size <select id="set-scale"><option value="100">100%, sharpest</option><option value="75">75%, faster</option><option value="50">50%, fastest</option></select></label>
+        <label>Frame rate limit <select id="set-fps"><option value="0">None</option><option value="30">30, steadier</option></select></label>
+        <label>Effects and lighting <select id="set-effects"><option value="">As set in the game</option><option value="low">Low</option><option value="high">High</option></select></label>
+        <label>Autosave while playing <select id="set-autosave"><option value="1">Every minute</option><option value="3">Every 3 minutes</option><option value="5">Every 5 minutes</option><option value="0">Every 10 minutes</option></select></label>
+        <label>Sharp pixels when enlarged <input id="set-sharp" type="checkbox"></label>
+      </div>
+    </div>
+    <div id="panel-saves" role="tabpanel" aria-labelledby="tab-saves" hidden>
+      <div class="card">
+        <h2>Saved in this browser</h2>
+        <p class="help" id="kept"></p>
+        <ul id="save-list"></ul>
+        <div class="row">
+          <button id="export">Download backup</button>
+          <button id="add-saves">Add saves</button>
+        </div>
+        <input id="saves" type="file" accept=".plr,.wld,.zip" multiple hidden>
+        <p id="note" role="status"></p>
+      </div>
+    </div>
+  </section>
+  <section id="busy" class="card" hidden>
+    <p id="busy-text" role="status"></p>
+    <progress id="busy-bar" max="1"></progress>
+  </section>
+  <section id="error" class="card" hidden>
+    <h2 id="error-title"></h2>
+    <pre id="error-text"></pre>
+    <button id="back">Back</button>
+  </section>
+  <footer>Unofficial, not affiliated with Re-Logic. No game files are included; you need to own Terraria. <a href="https://github.com/StarsWithPatterns/TerrariaWeb">Source</a>, <a href="licenses.txt">licences</a></footer>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
