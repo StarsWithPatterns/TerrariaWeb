@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const show = id => { for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id; };
 const mb = n => `${Math.round(n / 1048576).toLocaleString()} MB`;
 const storage = () => navigator.storage.getDirectory();
-let running = false;
+let running = false, save = () => {};
 
 function fail(title, text) {
   console.error(title, text);
@@ -73,7 +73,7 @@ async function importGame(files) {
   localStorage.removeItem('installed');
   await copyIn('game', files, 'Copying to this browser');
   localStorage.setItem('installed', JSON.stringify({ size, at: Date.now() }));
-  home();
+  await home();
 }
 
 function copyIn(into, files, label) {
@@ -121,9 +121,32 @@ async function importSaves(list) {
     else if (/\.wld$/i.test(f.name)) files.push({ path: `Worlds/${f.name}`, file: f });
   }
   if (!files.length) return note('Choose .plr, .wld or a backup .zip.');
+  await navigator.storage.persist?.();
   await copyIn('saves', files.map(f => ({ ...f, path: `Terraria/${f.path}` })), 'Adding saves');
-  home();
+  await home();
   note(`Added ${files.length} file${files.length === 1 ? '' : 's'}.`);
+}
+
+/** Lists what is stored, so it is clear what would survive closing the browser. */
+async function listSaves() {
+  const rows = [];
+  for (const [folder, end, kind] of [['Players', '.plr', 'Character'], ['Worlds', '.wld', 'World']]) {
+    try {
+      let dir = await storage();
+      for (const part of ['saves', 'Terraria', folder]) dir = await dir.getDirectoryHandle(part);
+      for await (const [name, h] of dir.entries())
+        if (h.kind === 'file' && name.endsWith(end)) rows.push([`${kind}: ${name.slice(0, -4).replaceAll('_', ' ')}`, (await h.getFile()).lastModified]);
+    } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+  }
+  $('save-list').replaceChildren(...rows.map(cells => {
+    const li = document.createElement('li');
+    for (const c of cells) li.append(Object.assign(document.createElement('span'), { textContent: typeof c === 'number' ? new Date(c).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : c }));
+    return li;
+  }));
+  $('export').disabled = !rows.length;
+  $('kept').textContent = (rows.length ? 'Characters, worlds and settings stay here after you close the browser. ' : 'No characters or worlds yet. They will appear here once you play. ')
+    + (await navigator.storage.persisted?.() ? '' : 'This browser may clear them if the disk gets full. ')
+    + 'Clearing site data deletes them, so download a backup now and then.';
 }
 
 const note = text => { $('note').textContent = text; };
@@ -133,11 +156,30 @@ async function removeGame() {
   progress('Removing…');
   localStorage.removeItem('installed');
   await (await storage()).removeEntry('game', { recursive: true }).catch(() => {});
-  home();
+  await home();
+}
+
+// ---- settings --------------------------------------------------------------------
+const settings = { scale: '100', fps: '0', effects: '', autosave: '1', sharp: true, ...JSON.parse(localStorage.getItem('settings') ?? '{}') };
+for (const name of Object.keys(settings)) {
+  const el = $(`set-${name}`), key = el.type === 'checkbox' ? 'checked' : 'value';
+  el[key] = settings[name];
+  el.onchange = () => { settings[name] = el[key]; localStorage.setItem('settings', JSON.stringify(settings)); };
+}
+
+/** The game refuses pictures under 800x600 or over 1920x1200, so scale within that and keep the page's shape. */
+function pictureSize() {
+  const w = innerWidth, h = innerHeight;
+  const k = Math.max(Math.min(settings.scale / 100, 1920 / w, 1200 / h), 800 / w, 600 / h);
+  return [Math.round(w * k), Math.round(h * k)];
 }
 
 // ---- running ---------------------------------------------------------------------
 async function play() {
+  // Two tabs writing the same saves would damage them. The lock lasts as long as the page.
+  const alone = await new Promise(done => navigator.locks.request('play', { ifAvailable: true }, lock => { done(!!lock); return lock && new Promise(() => {}); }));
+  if (!alone) return fail('Already playing', 'The game is open in another tab. Close that one first.');
+  await navigator.storage.persist?.();
   progress('Loading the runtime…');
   const { dotnet } = await import('./_framework/dotnet.js');
   const canvas = $('canvas');
@@ -160,16 +202,28 @@ async function play() {
   addEventListener('paste', e => host.Paste(e.clipboardData.getData('text')));
   document.body.classList.add('playing');
   canvas.focus();
+  canvas.classList.toggle('sharp', settings.sharp);
   await host.Start();
+  await host.Configure(settings.effects, Number(settings.fps));
 
-  const fit = () => host.Resize(innerWidth, innerHeight);
+  // The game itself only saves every 10 minutes and on "Save & Exit", so a closed tab would lose a lot.
+  save = () => host.Save();
+  if (Number(settings.autosave)) setInterval(() => { if (!document.hidden) save(); }, settings.autosave * 60000);
+
+  const fit = () => host.Resize(...pictureSize());
   let settle;
   addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(fit, 200); });
   fit();
 
   window.frames_ = { count: 0, ms: 0 };
+  const gap = Number(settings.fps) && 1000 / settings.fps;
+  let due = 0;
   const frame = async () => {
     const t = performance.now();
+    if (gap) {
+      if (t < due - 4) return requestAnimationFrame(frame);
+      due = Math.max(due + gap, t);
+    }
     let more;
     try { more = await host.Frame(); } catch (e) { running = false; return fail('The game stopped', String(e?.stack ?? e)); }
     window.frames_.count++; window.frames_.ms += performance.now() - t;
@@ -185,15 +239,33 @@ async function play() {
 // Keys the browser would act on itself. Printable keys must pass, or no text is typed.
 const gameKeys = /^(Tab|Escape|Backspace|Arrow.*|Page.*|Home|End|Alt|F([1-9]|10))$/;
 addEventListener('keydown', e => { if (running && (gameKeys.test(e.key) || (e.ctrlKey && /^[sdfgp]$/i.test(e.key)))) e.preventDefault(); });
-addEventListener('beforeunload', e => { if (running) e.preventDefault(); });
+// Save as soon as the player looks away or starts to close the tab.
+document.addEventListener('visibilitychange', () => { if (running && document.hidden) save(); });
+addEventListener('beforeunload', e => { if (running) { save(); e.preventDefault(); } });
 addEventListener('contextmenu', e => { if (running) e.preventDefault(); });
 
 // ---- start -----------------------------------------------------------------------
-function home() {
-  const info = JSON.parse(localStorage.getItem('installed') ?? 'null');
-  show(info ? 'ready' : 'setup');
+async function home() {
+  let info = JSON.parse(localStorage.getItem('installed') ?? 'null');
+  if (info) try { await (await (await storage()).getDirectoryHandle('game')).getFileHandle('Terraria.exe'); } catch { info = null; }
+  $('files').textContent = info ? `Terraria (${mb(info.size)})` : 'none yet';
+  $('play').disabled = $('remove').disabled = !info;
+  $('choose').classList.toggle('primary', !info);
   note('');
-  if (info) $('size').textContent = mb(info.size);
+  await listSaves();
+  show('home');
+}
+function pick(tab) {
+  for (const t of document.querySelectorAll('[role=tab]')) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !on;
+  }
+}
+for (const t of document.querySelectorAll('[role=tab]')) {
+  t.onclick = () => pick(t);
+  t.onkeydown = e => { if (/^Arrow(Left|Right)$/.test(e.key)) { const o = t.nextElementSibling ?? t.previousElementSibling; pick(o); o.focus(); } };
 }
 const run = (title, f) => async (...a) => { try { await f(...a); } catch (e) { fail(title, String(e?.message ?? e)); } };
 $('choose').onclick = run('Import failed', chooseFolder);
@@ -205,4 +277,4 @@ $('saves').onchange = run('Adding saves failed', async e => { await importSaves(
 $('remove').onclick = run('Removing failed', removeGame);
 $('back').onclick = () => location.reload();
 
-run('This browser is not supported', async () => { if (await isolate()) home(); })();
+run('This browser is not supported', async () => { if (await isolate()) await home(); })();

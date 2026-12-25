@@ -94,6 +94,55 @@ public static partial class Program
         return Task.CompletedTask;
     }
 
+    static void Set(string type, string name, object value)
+    {
+        const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        var t = Load("Terraria")!.GetType(type);
+        if (t?.GetField(name, any) is { } f) f.SetValue(null, f.FieldType.IsEnum ? Enum.ToObject(f.FieldType, value) : value);
+        else if (t?.GetProperty(name, any) is { } p) p.SetValue(null, p.PropertyType.IsEnum ? Enum.ToObject(p.PropertyType, value) : value);
+        else Console.WriteLine($"warning: {type}.{name} not found");
+    }
+
+    /// <summary>Applies the page's performance settings to the game's own video settings.</summary>
+    [JSExport]
+    internal static Task Configure(string effects, int fpsLimit)
+    {
+        if (effects != "")
+        {
+            bool low = effects == "low";
+            Set("Terraria.Main", "qaStyle", low ? 3 : 1);
+            Set("Terraria.Main", "WaveQuality", low ? 0 : 3);
+            // Color lighting for both: the simpler modes redraw every tile each frame and measured slower here.
+            Set("Terraria.Lighting", "Mode", 3);
+            Set("Terraria.Main", "BackgroundEnabled", !low);
+        }
+        // With frame skip on, the game keeps its normal speed when fewer frames are drawn.
+        if (fpsLimit > 0) Set("Terraria.Main", "FrameSkipMode", 1);
+        return Task.CompletedTask;
+    }
+
+    static Func<bool>? inWorld;
+    static Action? saveCharacter, saveWorld;
+
+    /// <summary>Saves the character and world in the background, using the game's own autosave.</summary>
+    [JSExport]
+    internal static Task<bool> Save()
+    {
+        if (inWorld == null)
+        {
+            var game = Load("Terraria")!;
+            var gen = game.GetType("Terraria.WorldGen")!;
+            FieldInfo menu = game.GetType("Terraria.Main")!.GetField("gameMenu")!, generating = gen.GetField("generatingWorld")!;
+            saveCharacter = gen.GetMethod("saveToonWhilePlaying")!.CreateDelegate<Action>();
+            saveWorld = gen.GetMethod("saveAndPlay")!.CreateDelegate<Action>();
+            inWorld = () => !(bool)menu.GetValue(null)! && !(bool)generating.GetValue(null)!;
+        }
+        if (!inWorld()) return Task.FromResult(false);
+        saveCharacter!();
+        saveWorld!();
+        return Task.FromResult(true);
+    }
+
     [JSExport]
     internal static Task Paste(string text) { clipboard = text; return Task.CompletedTask; }
 

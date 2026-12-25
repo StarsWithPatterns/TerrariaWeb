@@ -12,8 +12,9 @@ runs from there. Your files are not uploaded anywhere.
 2. Choose your Terraria folder, usually `C:\Program Files (x86)\Steam\steamapps\common\Terraria`.
 3. Press Play.
 
-Saves live in the browser and disappear if you clear its site data, so use **Back up saves**. **Add
-saves** takes `.plr` and `.wld` files or a backup zip. On Windows your existing ones are in
+You choose the folder once; the files stay in the browser for next time. Characters and worlds are
+saved there every minute while you play, and when you switch tabs or use Save & Exit. The **Saves**
+tab lists them. Clearing the browser's site data deletes them, so use **Download backup**. **Add saves** takes `.plr` and `.wld` files or a backup zip. On Windows your existing ones are in
 `Documents\My Games\Terraria`.
 
 ## What does not work
